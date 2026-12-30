@@ -21,7 +21,7 @@ if(VITA)
   target_link_libraries(tpa ScePower_stub)
   vita_create_self(eboot.bin tpa)
   vita_create_vpk(tanah-para-arwah.vpk TPAR00001 eboot.bin
-    VERSION "01.00"
+    VERSION "01.10"
     NAME "Tanah Para Arwah"
     FILE sce_sys/icon0.png sce_sys/icon0.png
     FILE assets assets)

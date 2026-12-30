@@ -1,7 +1,8 @@
-# Tanah Para Arwah - prototipe PS Vita (tahap 1)
+# Tanah Para Arwah - PS Vita (tahap 2)
 
-Isinya: berjalan, melompat, dan menebas di Hutan Para Arwah, dengan parallax dan cahaya malam.
-Belum ada monster, dialog, atau menu.
+Isinya: Hutan Para Arwah dengan parallax dan cahaya malam, empat monster yang muncul satu per satu
+(Patala, Jerat Akar, Roh Terganggu, Kelelawar Patala), Penunggu Mandala, nyawa, hindaran,
+serta jatuh dan bangkit lagi. Belum ada prolog, dialog, menu, atau simpan permainan.
 
 ## Membuat file .vpk
 
@@ -30,7 +31,9 @@ Belum ada monster, dialog, atau menu.
 | D-pad / analog kiri | jalan |
 | X (silang) | lompat |
 | Kotak | tebas |
+| Bulat | hindar (kebal sesaat) |
+| Start | ulang dari awal, setelah Penunggu Mandala bebas |
 | Segitiga | nyalakan/matikan cahaya malam (untuk uji performa) |
 | Select | tampilkan/sembunyikan angka FPS |
 
-Angka di kiri atas adalah FPS. Targetnya 60.
+Angka di kanan atas adalah FPS. Targetnya 60.
