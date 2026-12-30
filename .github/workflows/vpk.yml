@@ -14,7 +14,7 @@ jobs:
           ./bootstrap-vitasdk.sh --install-dir "$VITASDK"
           export PATH="$VITASDK/bin:$PATH"
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
-          vdpm install sdl2
+          yes | vdpm install sdl2
       - name: Bangun
         run: |
           cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake"
