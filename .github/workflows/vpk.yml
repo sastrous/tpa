@@ -1,0 +1,25 @@
+name: Bangun VPK
+on: [push, workflow_dispatch]
+jobs:
+  vpk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pasang VitaSDK dan SDL2
+        run: |
+          echo "VITASDK=$HOME/vitasdk" >> "$GITHUB_ENV"
+          export VITASDK="$HOME/vitasdk"
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$HOME/vdpm"
+          cd "$HOME/vdpm"
+          ./bootstrap-vitasdk.sh --install-dir "$VITASDK"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          yes | vdpm install sdl2
+      - name: Bangun
+        run: |
+          cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake"
+          cmake --build build -j
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tanah-para-arwah-vpk
+          path: build/*.vpk
