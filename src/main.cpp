@@ -1,4 +1,4 @@
-// Tanah Para Arwah - PS Vita, stage 2: the forest, its creatures and its guardian.
+// Tanah Para Arwah - PS Vita, stage 3: menu and story around the forest, its creatures and its guardian.
 // Only SDL2 is needed. Textures are pre-sized raw files, so nothing is decoded or rescaled at run time.
 #include <SDL.h>
 #include <algorithm>
@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 #ifdef __vita__
 #include <psp2/power.h>
@@ -45,7 +46,7 @@ static Tex load(const char *name) {
     return {t, w, h};
 }
 
-static Tex FAR_, MID, GROUND, FERNA, FERNB, GRASS, HERO, FOG, GLOW, LIGHT[2], T_MON, T_PATALA, T_BOSS, MSG[9], HP1, HP0;
+static Tex FAR_, MID, GROUND, FERNA, FERNB, GRASS, HERO, FOG, GLOW, LIGHT[2], T_MON, T_PATALA, T_BOSS, MSG[8], HP1, HP0;
 static int msgId = -1;
 static float msgT = 0;
 static void say(int id, float sec) { msgId = id; msgT = sec; }
@@ -69,7 +70,9 @@ static void glow(float x, float y, float rx, float ry, Color c, float a, SDL_Ble
 static const int LW = 240, LH = 136;
 static float vignette[LW * LH], dark_[LW * LH], falloff[257];
 static uint32_t lightPx[LW * LH];
-static const float DARK = .91f;
+static float DARK = .91f;              // chosen in the settings
+static float litK = 1;                 // how far the hero's own light reaches
+static const Frame *forced = nullptr;  // a pose held by a cutscene
 
 static void initLight() {
     // same falloff as the web game's light sprite
@@ -127,12 +130,6 @@ static const float ATK = .34f, ROLL = .42f;
 
 #include "foes.h"
 
-static void restart(float &cam) {
-    P = Hero(); BS = Boss(); dust.clear(); reviveAll();
-    for (bool &h : hinted) h = false;
-    cam = clampf(P.x - VW / 2, 0, FOW - VW);
-    say(7, 6);
-}
 static void respawn(float &cam) {
     float x = P.x > 2900 ? 2700.f : 220.f;
     int swing = P.swing;
@@ -187,7 +184,8 @@ static void frame(const Frame &f, float x, float y, float off, int face, Uint8 a
 }
 static void drawHero(float cam, float t) {
     const Frame *f;
-    if (P.die > 0) { float e = 2.1f - P.die; f = e < .2f ? &F_HURT[0] : e < .4f ? &F_HURT[1] : &F_FALL[e < .65f ? 0 : e < .9f ? 1 : 2]; }
+    if (forced) f = forced;
+    else if (P.die > 0) { float e = 2.1f - P.die; f = e < .2f ? &F_HURT[0] : e < .4f ? &F_HURT[1] : &F_FALL[e < .65f ? 0 : e < .9f ? 1 : 2]; }
     else if (P.rise > 0) { float e = 1.2f - P.rise; f = &F_WAKE[e < .3f ? 0 : e < .6f ? 1 : e < .9f ? 2 : 3]; }
     else if (P.roll > 0) { float e = ROLL - P.roll; f = &F_DODGE[e < .08f ? 0 : e < .2f ? 1 : e < .32f ? 2 : 3]; }
     else if (P.hurtT > 0) f = &F_HURT[P.hurtT > .18f ? 0 : 1];
@@ -208,7 +206,6 @@ static void drawHero(float cam, float t) {
 /* ---------- the forest: far to near ---------- */
 static const float WISPS[][2] = {{330, 590}, {1480, 520}, {2700, 590}, {3250, 470}, {3980, 560}};
 struct Plant { const Tex *tex; float x, k, ph; };
-static bool lightOn = true;
 
 static void drawForest(float cam, float t, int flip) {
     const float farK = 2.7f, farP = .15f, farY = 130;
@@ -247,10 +244,10 @@ static void drawForest(float cam, float t, int flip) {
         SDL_RenderCopyExF(R, p.tex->t, nullptr, &d, std::sin(t * .9f + p.ph) * 1.26, &root, SDL_FLIP_NONE);
     }
 
-    if (lightOn) {
+    {
         for (int i = 0; i < LW * LH; i++) dark_[i] = DARK;
         float fl = 1 + std::sin(t * 7) * .012f + std::sin(t * 13) * .008f;
-        hole(P.x - cam, P.y - 110, 540 * fl, 470 * fl, 1);
+        hole(P.x - cam, P.y - 110, 540 * fl * litK, 470 * fl * litK, 1);
         hole(mx, my, 190, 190, .56f);
         for (auto &w : WISPS) hole(w[0] - cam, w[1], 80, 95, .6f);
         hole(BS.x - cam, 610, 260, 320, .34f);
@@ -264,7 +261,7 @@ static void drawForest(float cam, float t, int flip) {
         glow(x, y, 70, 70, TEAL, a, SDL_BLENDMODE_ADD);
         glow(x, y, 18, 26, MIST, a, SDL_BLENDMODE_ADD);
     }
-    if (BS.done) {   // Dyah Kirana's memory lights up where she left it (its story comes with stage 3)
+    if (BS.done) {   // Dyah Kirana's memory lights up where she left it
         float x = MEMX - cam, y = 730 + std::sin(t * 1.6f) * 12;
         glow(x, y, 120, 150, TEAL, .34f + std::sin(t * 2.3f) * .1f, SDL_BLENDMODE_ADD);
         glow(x, y, 26, 26, IVORY, .85f, SDL_BLENDMODE_ADD);
@@ -278,12 +275,12 @@ static void drawForest(float cam, float t, int flip) {
     // falling and getting up again
     float veil = P.die > 0 ? clampf((.5f - P.die) / .45f, 0, 1) : P.rise > 0 ? clampf((P.rise - .7f) / .45f, 0, 1) : 0;
     if (veil > 0) { SDL_SetRenderDrawColor(R, 0, 0, 0, (Uint8)(veil * 255)); SDL_RenderFillRect(R, nullptr); }
-    for (int i = 0; i < 5; i++) put(i < P.hp ? HP1 : HP0, 16 + i * 27.f, 14);
-    if (msgT > 0 && msgId >= 0) {
-        SDL_SetTextureAlphaMod(MSG[msgId].t, (Uint8)(clampf(msgT * 2, 0, 1) * 255));
-        put(MSG[msgId], (SW - MSG[msgId].w) / 2.f, SH - 70.f);
-    } else if (BS.done) put(MSG[8], (SW - MSG[8].w) / 2.f, SH - 70.f);
 }
+
+#include "screens.h"
+#ifndef __vita__
+#include "testbot.h"
+#endif
 
 /* ---------- frame rate readout (SELECT shows or hides it) ---------- */
 static void number(int x, int y, int v) {
@@ -317,44 +314,63 @@ int main(int argc, char *argv[]) {
     for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
         if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
 
-    FAR_ = load("far"); MID = load("mid"); GROUND = load("ground");
-    FERNA = load("fernA"); FERNB = load("fernB"); GRASS = load("grass");
-    HERO = load("hero"); FOG = load("fog"); GLOW = load("glow");
-    T_MON = load("monsters"); T_PATALA = load("patala"); T_BOSS = load("boss"); HP1 = load("hp1"); HP0 = load("hp0");
-    for (int i = 0; i < 9; i++) { char n[16]; snprintf(n, sizeof n, "msg%d", i); MSG[i] = load(n); }
+    // the few things the loading seal needs, then everything else behind it
+    GLOW = load("glow");
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+    TXT[textId("k_loading")] = load("k_loading");
+    struct Item { Tex *into; std::string name; };
+    std::vector<Item> list = {{&FAR_, "far"}, {&MID, "mid"}, {&GROUND, "ground"}, {&FERNA, "fernA"}, {&FERNB, "fernB"}, {&GRASS, "grass"},
+                              {&HERO, "hero"}, {&FOG, "fog"}, {&T_MON, "monsters"}, {&T_PATALA, "patala"}, {&T_BOSS, "boss"}, {&HP1, "hp1"}, {&HP0, "hp0"},
+                              {&ART_MENU, "menu"}, {&SHADE, "shade"}, {&SIDE, "side"}};
+    for (int i = 0; i < 8; i++) { char n[16]; snprintf(n, sizeof n, "msg%d", i); list.push_back({&MSG[i], n}); }
+    for (int i = 0; i < 8; i++) list.push_back({&ART[i], ART_NAME[i]});
+    for (int i = 0; i < NTEXT; i++)
+        if (strcmp(TEXTS[i].name, "k_loading")) list.push_back({&TXT[i], TEXTS[i].name});
+    for (size_t i = 0; i < list.size(); i++) {
+        if (i % 4 == 0) { SDL_PumpEvents(); drawSeal((float)i / list.size()); }
+        *list[i].into = load(list[i].name.c_str());
+    }
+    drawSeal(1);
     initLight();
+    initSave();
 
-    const char *shot = getenv("TPA_SHOT");   // PC testing: play a scripted walk and save pictures
-    float cam = clampf(P.x - VW / 2, 0, FOW - VW), t = 0, acc = 0;
-    bool run = true, showFps = true;
-    int flip = 0, frames = 0, fps = 0, ticks = 0;
-    Pad press;                                  // presses not yet used by a step
-    const bool god = getenv("TPA_GOD");         // PC testing: cannot be hurt
-    const bool passive = getenv("TPA_PASSIVE"); // PC testing: never fights back
-    const char *start = getenv("TPA_START");    // PC testing: where to begin
-    int seenKind = 0, shots = 0; bool wasDone = false; int doneAt = 0, deaths = 0;
-    restart(cam);
-    if (start) { P.x = atof(start); cam = clampf(P.x - VW / 2, 0, FOW - VW); }
-    Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter(), mark = last;
-
+    float cam = 0, t = 0, acc = 0;
+    bool run = true, showFps = false;
+    int flip = 0, frames = 0, fps = 0;
+    freshWorld(cam);
+    toMenu();
+    Btn press;                                   // presses not yet used by a step
+    int stickY = 0;
+#ifndef __vita__
+    const char *shot = getenv("TPA_SHOT");       // PC testing: the game plays itself
+    const bool load_ = getenv("TPA_LOAD");
+#endif
+    Uint64 last = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency(), mark = last;
     while (run) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) run = false;
             if (e.type == SDL_CONTROLLERBUTTONDOWN) {
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) showFps = !showFps;
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_Y) lightOn = !lightOn;   // triangle
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_A) press.jump = true;      // cross
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) press.attack = true;    // square
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_B) press.dodge = true;     // circle
-                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START && BS.done) restart(cam);
+                switch (e.cbutton.button) {
+                case SDL_CONTROLLER_BUTTON_BACK: showFps = !showFps; break;            // select
+                case SDL_CONTROLLER_BUTTON_START: press.start = true; break;
+                case SDL_CONTROLLER_BUTTON_A: press.ok = true; break;                  // cross
+                case SDL_CONTROLLER_BUTTON_B: press.back = true; break;                // circle
+                case SDL_CONTROLLER_BUTTON_X: press.square = true; break;
+                case SDL_CONTROLLER_BUTTON_Y: press.tri = true; break;
+                case SDL_CONTROLLER_BUTTON_DPAD_UP: press.up = true; break;
+                case SDL_CONTROLLER_BUTTON_DPAD_DOWN: press.down = true; break;
+                }
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-                if (e.key.keysym.scancode == SDL_SCANCODE_SPACE) press.jump = true;
-                if (e.key.keysym.scancode == SDL_SCANCODE_J) press.attack = true;
-                if (e.key.keysym.scancode == SDL_SCANCODE_L) press.dodge = true;
-                if (e.key.keysym.scancode == SDL_SCANCODE_RETURN && BS.done) restart(cam);
+                SDL_Scancode c = e.key.keysym.scancode;
+                if (c == SDL_SCANCODE_SPACE || c == SDL_SCANCODE_RETURN) press.ok = true;
+                if (c == SDL_SCANCODE_J) press.square = true;
+                if (c == SDL_SCANCODE_L) press.back = true;
+                if (c == SDL_SCANCODE_ESCAPE || c == SDL_SCANCODE_P) press.start = true;
+                if (c == SDL_SCANCODE_E) press.tri = true;
+                if (c == SDL_SCANCODE_UP || c == SDL_SCANCODE_W) press.up = true;
+                if (c == SDL_SCANCODE_DOWN || c == SDL_SCANCODE_S) press.down = true;
             }
             if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
         }
@@ -363,88 +379,60 @@ int main(int argc, char *argv[]) {
         k.l = key[SDL_SCANCODE_A] || key[SDL_SCANCODE_LEFT];
         k.r = key[SDL_SCANCODE_D] || key[SDL_SCANCODE_RIGHT];
         if (pad) {
-            int ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+            int ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX), ay = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
             k.l |= SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT) || ax < -12000;
             k.r |= SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || ax > 12000;
+            int now_ = ay < -18000 ? -1 : ay > 18000 ? 1 : 0;   // the stick moves menus one step per push
+            if (now_ != stickY) { if (now_ < 0) press.up = true; if (now_ > 0) press.down = true; stickY = now_; }
         }
 
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = std::min(.1f, (float)(now - last) / freq);
         last = now;
         if (std::fabs(dt - 1.f / 60) < .003f) dt = 1.f / 60;   // don't let timer noise cause judder
+#ifndef __vita__
         if (shot) dt = 1.f / 60;
+#endif
         acc += dt;
         int steps = 0;
         while (acc >= 1.f / 60 - 1e-5f && steps < 5) {
-            if (shot) {   // walks right, fights whatever steps out, jumps the guardian's blow
-                k = Pad(); press = Pad();
-                const Foe *e = cur && cur->st != DEAD && cur->st != DIE ? cur : nullptr;
-                bool hunt = e && std::fabs(e->x - P.x) < 500, boss = !e && P.x > 3250 && !BS.done;
-                if (hunt || boss) {
-                    float d = (boss ? BS.x : e->x) - P.x, reach = boss ? 290.f : 190.f;
-                    P.face = d > 0 ? 1 : -1;
-                    k.r = d > reach - 40; k.l = d < -(reach - 40);
-                    press.attack = std::fabs(d) < reach && P.cool <= 0;
-                } else k.r = !BS.done && !e;
-                press.jump = BS.st == B_STRIKE && P.on && P.x > 3250;
-                if (god) P.inv = std::max(P.inv, .5f);
-                if (passive) {   // stands near whatever steps out and takes its blows
-                    k = Pad(); press = Pad();
-                    float tx = e ? e->x - 130 : boss || (!e && P.x > 3250) ? BS.x - 250 : P.x + 100;
-                    k.r = tx - P.x > 20; k.l = P.x - tx > 60;
-                }
+#ifndef __vita__
+            Btn botBtn;
+            if (shot) {
+                press = Btn();
+                if (!bot.drive(k, botBtn, load_)) run = false;
+                press = botBtn;
             }
-            k.jump = press.jump; k.attack = press.attack; k.dodge = press.dodge;
-            press = Pad();
-            bool alive = P.die <= 0;
-            t += 1.f / 60; update(k, cam, t); acc -= 1.f / 60; steps++; ticks++;
-            if (alive && P.die > 0) deaths++;
+#endif
+            // cross jumps, square cuts, circle rolls
+            bool playing = G.sc == SC_PLAY;
+            k.jump = k.jump || (playing && press.ok);
+            k.attack = k.attack || (playing && press.square);
+            k.dodge = k.dodge || (playing && press.back);
+            step(k, press, cam, t);
+            k.jump = k.attack = k.dodge = false;
+            press = Btn();
+            acc -= 1.f / 60; steps++;
         }
 
         flip ^= 1;
-        drawForest(cam, t, flip);
+        drawScene(cam, t, flip);
         frames++;
         if (now - mark >= freq) { fps = frames; frames = 0; mark = now; }
-        if (showFps && !shot) { SDL_SetRenderDrawColor(R, 220, 214, 190, 255); number(SW - 44, 14, fps); }
-
-        if (shot) {   // one picture for each new sight
-            int want = -1;
-            static bool got[10];
-            if (cur && cur->born > 1.1f && !got[cur->kind]) want = cur->kind;
-            if (BS.st == B_RAISE && BS.tm > .5f && !got[4]) want = 4;
-            if (BS.shock > .5f && !got[5]) want = 5;
-            if (BS.done && !wasDone) { wasDone = true; doneAt = ticks; }
-            if (wasDone && ticks > doneAt + 60 && !got[6]) want = 6;
-            if (P.die > 0 && P.die < 1.1f && !got[7]) want = 7;
-            if (P.rise > 0 && P.rise < .5f && !got[8]) want = 8;
-            if (passive) {
-                want = -1;
-                if (P.hurtT > .2f && !got[0]) want = 0;
-                if (!orbs.empty() && orbs[0].life < 2.93f && !got[1]) want = 1;
-                if (cur && cur->st == BURST && cur->tm > .2f && !got[2]) want = 2;
-                if (cur && cur->st == DIVE && cur->tm > .4f && !got[3]) want = 3;
-                if (BS.st == B_IMPACT && BS.tm > .1f && !got[4]) want = 4;
-                if (P.die > 0 && P.die < 1.1f && !got[7]) want = 7;
-                if (P.rise > 0 && P.rise < .5f && !got[8]) want = 8;
-            }
-            if (want >= 0) {
-                got[want] = true; shots++;
-                std::vector<uint8_t> px(SW * SH * 4);
-                SDL_RenderReadPixels(R, nullptr, SDL_PIXELFORMAT_ABGR8888, px.data(), SW * 4);
-                char path[256];
-                snprintf(path, sizeof path, "%s_%d.rgba", shot, want);
-                SDL_RWops *f = SDL_RWFromFile(path, "wb");
-                SDL_RWwrite(f, px.data(), 1, px.size());
-                SDL_RWclose(f);
-                printf("picture %d at %.1fs  hero x=%.0f hp=%d\n", want, ticks / 60.f, P.x, P.hp);
-            }
-            for (const Foe &fe : foes) if (fe.out) seenKind |= 1 << fe.kind;
-            if ((wasDone && ticks > doneAt + 90) || ticks > 60 * (passive ? 40 : 150)) {
-                printf("end %.1fs: guardian freed=%d knots=%d met=%x beaten=%d/%d deaths=%d hp=%d textures %.1f MB\n", ticks / 60.f, BS.done, BS.knots, seenKind,
-                       (int)std::count_if(foes.begin(), foes.end(), [](const Foe &q) { return q.st == DEAD; }), (int)foes.size(), deaths, P.hp, texBytes / 1048576.0);
-                run = false;
-            }
+        if (showFps) { SDL_SetRenderDrawColor(R, 220, 214, 190, 255); number(SW - 44, 44, fps); }
+#ifndef __vita__
+        if (shot && !bot.snap.empty()) {
+            std::vector<uint8_t> px(SW * SH * 4);
+            SDL_RenderReadPixels(R, nullptr, SDL_PIXELFORMAT_ABGR8888, px.data(), SW * 4);
+            std::string path = std::string(shot) + "_" + bot.snap + ".rgba";
+            SDL_RWops *f = SDL_RWFromFile(path.c_str(), "wb");
+            SDL_RWwrite(f, px.data(), 1, px.size());
+            SDL_RWclose(f);
+            printf("picture %s at %.1fs\n", bot.snap.c_str(), bot.ticks / 60.f);
+            bot.snap.clear();
         }
+        if (shot && !run) printf("end: %zu pictures, hp=%d, textures %.1f MB\n", bot.taken.size(), P.hp, texBytes / 1048576.0);
+#endif
         SDL_RenderPresent(R);
     }
     SDL_Quit();
